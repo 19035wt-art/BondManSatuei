@@ -472,3 +472,7 @@ const resizeObserver = new ResizeObserver(resizeRenderer);
 resizeObserver.observe(stage);
 resizeRenderer();
 renderer.render(scene, camera);
+loadModel(`${import.meta.env.BASE_URL}models/Dopamin.glb`, {
+  id: "bundled:Dopamin.glb",
+  name: "Dopamin.glb",
+});
