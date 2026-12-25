@@ -25,16 +25,22 @@ const modelDrop = document.querySelector("#model-drop");
 
 const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+const WASM_URL =
+  "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 100);
 camera.position.z = 5;
 
-const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+const renderer = new THREE.WebGLRenderer({
+  alpha: true,
+  antialias: true,
+});
+
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.setClearColor(0x000000, 0);
+
 threeLayer.appendChild(renderer.domElement);
 renderer.domElement.setAttribute("aria-hidden", "true");
 
@@ -65,7 +71,8 @@ let modelTransformValues = defaultTransform();
 
 const TRANSFORM_STORAGE_KEY = "face-studio-model-transforms";
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const clamp = (value, min, max) =>
+  Math.min(max, Math.max(min, value));
 
 function defaultTransform() {
   return {
@@ -112,9 +119,14 @@ async function createFaceLandmarker() {
       outputFacialTransformationMatrixes: false,
     });
   } catch (gpuError) {
-    console.warn("GPU face tracking is unavailable; retrying with CPU.", gpuError);
+    console.warn(
+      "GPU face tracking is unavailable; retrying with CPU.",
+      gpuError,
+    );
 
-    setCameraMessage("GPUが利用できないため、CPUで顔認識を準備しています。");
+    setCameraMessage(
+      "GPUが利用できないため、CPUで顔認識を準備しています。",
+    );
 
     return FaceLandmarker.createFromOptions(vision, {
       baseOptions: {
@@ -196,7 +208,9 @@ async function startCamera() {
           : "カメラを起動できませんでした。";
 
     setCameraMessage(message, true);
-    setAppError(`カメラまたは顔認識を開始できませんでした: ${message}`);
+    setAppError(
+      `カメラまたは顔認識を開始できませんでした: ${message}`,
+    );
   } finally {
     cameraButton.disabled = false;
     cameraFacing.disabled = false;
@@ -291,7 +305,10 @@ function saveModelTransform() {
       JSON.stringify(saved),
     );
   } catch (error) {
-    console.warn("Model adjustments could not be saved in this browser.", error);
+    console.warn(
+      "Model adjustments could not be saved in this browser.",
+      error,
+    );
   }
 }
 
@@ -380,7 +397,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
     (gltf) => {
       const newModel = gltf.scene;
 
-      // メッシュの表示状態とカリングを明示的に設定
+      // メッシュの表示状態とカリングを設定
       newModel.traverse((child) => {
         if (!child.isMesh) return;
 
@@ -400,6 +417,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         }
       });
 
+      // モデルのサイズと中心を取得
       newModel.updateMatrixWorld(true);
 
       const bounds = new THREE.Box3().setFromObject(newModel);
@@ -412,6 +430,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         size.z,
       );
 
+      // 有効な3D形状があるか確認
       if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
         disposeObject(newModel);
 
@@ -437,6 +456,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
       newModel.position.sub(center);
       newModel.scale.setScalar(1 / maxDimension);
 
+      // 古い読み込み要求なら破棄
       if (requestId !== modelLoadRequest) {
         disposeObject(newModel);
 
@@ -444,13 +464,12 @@ function loadModel(url, { id, name, objectUrl } = {}) {
 
         return;
       }
-// モデル全体の中心を親グループ基準で補正
-const centerInRoot = modelRoot.worldToLocal(center.clone());
-newModel.position.sub(centerInRoot);
 
-// 元のGLBのTransformを維持したままサイズを正規化
-modelRoot.scale.setScalar(1 / maxDimension);
-modelRoot.updateMatrixWorld(true);
+      // モデル全体を管理する親グループを作成
+      const modelRoot = new THREE.Group();
+      modelRoot.add(newModel);
+
+      // 以前のモデルを削除
       if (loadedModel) {
         modelAnchor.remove(loadedModel);
         disposeObject(loadedModel);
@@ -467,7 +486,7 @@ modelRoot.updateMatrixWorld(true);
 
       activeModelId = id;
 
-      // Dopaminの過去の保存値をリセット
+      // Dopaminの保存済み調整値をリセット
       if (id === "bundled:Dopamin.glb") {
         modelTransformValues = defaultTransform();
 
@@ -480,20 +499,22 @@ modelRoot.updateMatrixWorld(true);
             JSON.stringify(saved),
           );
         } catch (error) {
-          console.warn("Could not reset saved Dopamin adjustments.", error);
+          console.warn(
+            "Could not reset saved Dopamin adjustments.",
+            error,
+          );
         }
       }
 
       setModelTransform();
 
       modelTransform.disabled = false;
-
       modelIndicator.textContent = name;
 
       modelMessage.textContent =
         "読み込みました。位置と向きを調整できます。";
 
-      // カメラの顔追跡フレームで表示する
+      // 顔追跡が始まるまでは非表示
       modelAnchor.visible = false;
 
       console.log("GLB loaded:", {
@@ -505,9 +526,11 @@ modelRoot.updateMatrixWorld(true);
         },
         meshCount: (() => {
           let count = 0;
+
           newModel.traverse((child) => {
             if (child.isMesh) count++;
           });
+
           return count;
         })(),
       });
@@ -521,7 +544,10 @@ modelRoot.updateMatrixWorld(true);
         return;
       }
 
-      console.error("Could not load the selected GLB model.", error);
+      console.error(
+        "Could not load the selected GLB model.",
+        error,
+      );
 
       if (objectUrl) URL.revokeObjectURL(objectUrl);
 
