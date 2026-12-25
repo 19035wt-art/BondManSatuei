@@ -50,7 +50,7 @@ const loader = new GLTFLoader();
 let faceLandmarker;
 let cameraStream;
 let loadedModel;
-let loadedModelWidth;
+let loadedModelHeight;
 let animationFrameId;
 let isRunning = false;
 let lastVideoTime = -1;
@@ -230,7 +230,7 @@ function setModelTransform(transform = defaultTransform()) {
   modelTransformValues = Object.fromEntries(
     Object.keys(defaultTransform()).map((key) => {
       const min = key.startsWith("rotation") ? -180 : key === "size" ? 0.1 : -1.5;
-      const max = key.startsWith("rotation") ? 180 : key === "size" ? 3 : 1.5;
+      const max = key.startsWith("rotation") ? 180 : key === "size" ? 3000000 : 1.5;
       const value = Number(merged[key]);
       return [key, Number.isFinite(value) ? clamp(value, min, max) : key === "size" ? 1 : 0];
     }),
@@ -297,7 +297,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         disposeObject(loadedModel);
       }
       loadedModel = modelRoot;
-      loadedModelWidth = size.x / maxDimension;
+      loadedModelHeight = size.y / maxDimension;
       modelAnchor.add(loadedModel);
       if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
       activeModelId = id;
@@ -365,7 +365,6 @@ function landmarkPose(landmarks) {
 
   const eyeMidX = (leftEye.x + rightEye.x) / 2;
   const eyeMidY = (leftEye.y + rightEye.y) / 2;
-  const eyeDistance = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
   const eyeAngle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
   const viewHeight = 2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const viewWidth = viewHeight * camera.aspect;
@@ -373,7 +372,7 @@ function landmarkPose(landmarks) {
   return {
     x: (centerX - 0.5) * viewWidth,
     y: (0.5 - centerY) * viewHeight,
-    width: eyeDistance * viewWidth * 2.4,
+    height: (maxY - minY) * viewHeight,
     rotationX: clamp((nose.y - eyeMidY) * 3.2, -0.65, 0.65),
     rotationY: clamp((nose.x - eyeMidX) * 4.2, -0.8, 0.8),
     rotationZ: -eyeAngle,
@@ -398,8 +397,8 @@ function renderFrame() {
       modelAnchor.position.set(smoothPose.x, smoothPose.y, 0);
       modelAnchor.rotation.set(smoothPose.rotationX, smoothPose.rotationY, smoothPose.rotationZ);
       if (loadedModel) {
-        const normalizedWidth = Math.max(loadedModelWidth, 0.01);
-        modelAnchor.scale.setScalar(smoothPose.width / normalizedWidth);
+        const normalizedHeight = Math.max(loadedModelHeight, 0.01);
+        modelAnchor.scale.setScalar(smoothPose.height / normalizedHeight);
         applyModelTransform();
       }
       modelAnchor.visible = Boolean(loadedModel);

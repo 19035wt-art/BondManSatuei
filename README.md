@@ -15,7 +15,7 @@ Select the front or rear camera from the camera direction menu. The rear camera 
 
 ## Load and adjust GLB models
 
-Select or drag a `.glb` file into the upload area. Models are loaded from the chosen local file and are not fetched from `public/`. Use the preview settings to adjust position and rotation; position is in units relative to the normalized model width and rotation is in degrees. The size control scales the model from 0.1× to 3×. Each model's adjustments are saved in that browser.
+Select or drag a `.glb` file into the upload area. Models are loaded from the chosen local file and are not fetched from `public/`. The model's height follows the detected face height. Use the preview settings to adjust position and rotation; position is relative to the model's normalized size and rotation is in degrees. The height control adjusts the model relative to the detected face height. Each model's adjustments are saved in that browser.
 
 ## Build
 
