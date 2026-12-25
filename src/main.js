@@ -12,8 +12,11 @@ const cameraFacing = document.querySelector("#camera-facing");
 const cameraMessage = document.querySelector("#camera-message");
 const cameraViewNote = document.querySelector("#camera-view-note");
 const modelFile = document.querySelector("#model-file");
+const publicModelSelect = document.querySelector("#public-model-select");
 const modelMessage = document.querySelector("#model-message");
 const modelIndicator = document.querySelector("#model-indicator");
+const modelTransform = document.querySelector("#model-transform");
+const transformInputs = [...modelTransform.querySelectorAll("[data-transform]")];
 const trackingStatus = document.querySelector("#tracking-status");
 const statusLabel = document.querySelector("#status-label");
 const faceHint = document.querySelector("#face-hint");
@@ -53,10 +56,19 @@ let animationFrameId;
 let isRunning = false;
 let lastVideoTime = -1;
 let currentObjectUrl;
-let targetPose;
 let smoothPose;
+let publicModels = [];
+let activeModelId;
+let modelLoadRequest = 0;
+let modelSelectionChanged = false;
+let modelTransformValues = defaultTransform();
+const TRANSFORM_STORAGE_KEY = "face-studio-model-transforms";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function defaultTransform() {
+  return { x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0 };
+}
 
 function setStatus(state, label) {
   trackingStatus.dataset.state = state;
@@ -188,16 +200,66 @@ function disposeObject(object) {
   });
 }
 
-function loadModel(file) {
-  if (!file) return;
-  setAppError("");
-  modelMessage.textContent = `${file.name} を読み込んでいます…`;
-  modelMessage.classList.remove("is-error");
+function readSavedTransforms() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TRANSFORM_STORAGE_KEY) ?? "{}");
+    return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+  } catch (error) {
+    console.warn("Saved model adjustments could not be read.", error);
+    return {};
+  }
+}
 
-  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
-  currentObjectUrl = URL.createObjectURL(file);
+function saveModelTransform() {
+  if (!activeModelId) return;
+  const saved = readSavedTransforms();
+  saved[activeModelId] = modelTransformValues;
+  try {
+    localStorage.setItem(TRANSFORM_STORAGE_KEY, JSON.stringify(saved));
+  } catch (error) {
+    console.warn("Model adjustments could not be saved in this browser.", error);
+  }
+}
+
+function setModelTransform(transform = defaultTransform()) {
+  const saved = readSavedTransforms()[activeModelId] ?? {};
+  const merged = { ...defaultTransform(), ...transform, ...saved };
+  modelTransformValues = Object.fromEntries(
+    Object.keys(defaultTransform()).map((key) => {
+      const limit = key.startsWith("rotation") ? 180 : 1.5;
+      const value = Number(merged[key]);
+      return [key, Number.isFinite(value) ? clamp(value, -limit, limit) : 0];
+    }),
+  );
+  for (const input of transformInputs) {
+    input.value = String(modelTransformValues[input.dataset.transform]);
+  }
+  applyModelTransform();
+}
+
+function applyModelTransform() {
+  if (!loadedModel) return;
+  loadedModel.position.set(modelTransformValues.x, modelTransformValues.y, modelTransformValues.z);
+  loadedModel.rotation.set(
+    THREE.MathUtils.degToRad(modelTransformValues.rotationX),
+    THREE.MathUtils.degToRad(modelTransformValues.rotationY),
+    THREE.MathUtils.degToRad(modelTransformValues.rotationZ),
+  );
+}
+
+function loadModel(url, { id, name, transform = defaultTransform(), objectUrl } = {}) {
+  if (!url) return;
+  const requestId = ++modelLoadRequest;
+  setAppError("");
+  modelMessage.textContent = `${name} を読み込んでいます…`;
+  modelMessage.classList.remove("is-error");
+  modelAnchor.visible = false;
+  modelTransform.disabled = true;
+
+  const previousObjectUrl = currentObjectUrl;
+  currentObjectUrl = objectUrl;
   loader.load(
-    currentObjectUrl,
+    url,
     (gltf) => {
       const newModel = gltf.scene;
       const bounds = new THREE.Box3().setFromObject(newModel);
@@ -207,6 +269,10 @@ function loadModel(file) {
 
       if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
         disposeObject(newModel);
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        if (requestId !== modelLoadRequest) return;
+        if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+        currentObjectUrl = undefined;
         modelMessage.textContent = "有効な3D形状が見つかりません。別のGLBファイルを選択してください。";
         modelMessage.classList.add("is-error");
         return;
@@ -214,24 +280,122 @@ function loadModel(file) {
 
       newModel.position.sub(center);
       newModel.scale.setScalar(1 / maxDimension);
+      if (requestId !== modelLoadRequest) {
+        disposeObject(newModel);
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
+      const modelRoot = new THREE.Group();
+      modelRoot.add(newModel);
       if (loadedModel) {
         modelAnchor.remove(loadedModel);
         disposeObject(loadedModel);
       }
-      loadedModel = newModel;
+      loadedModel = modelRoot;
       loadedModelWidth = size.x / maxDimension;
       modelAnchor.add(loadedModel);
-      modelIndicator.textContent = file.name;
-      modelMessage.textContent = "読み込みました。顔を認識するとモデルが追従します。";
+      if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+      activeModelId = id;
+      setModelTransform(transform);
+      modelTransform.disabled = false;
+      modelIndicator.textContent = name;
+      modelMessage.textContent = "読み込みました。位置と向きを調整できます。";
       modelAnchor.visible = false;
     },
     undefined,
     (error) => {
+      if (requestId !== modelLoadRequest) {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        return;
+      }
       console.error("Could not load the selected GLB model.", error);
-      modelMessage.textContent = "GLBを読み込めませんでした。ファイル形式を確認してください。";
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
+      currentObjectUrl = undefined;
+      modelMessage.textContent = `${name}を読み込めませんでした。GLBファイルとパスを確認してください。`;
       modelMessage.classList.add("is-error");
     },
   );
+}
+
+function loadUploadedModel(file) {
+  if (!file) return;
+  modelSelectionChanged = true;
+  const objectUrl = URL.createObjectURL(file);
+  loadModel(objectUrl, {
+    id: `upload:${file.name}:${file.size}`,
+    name: file.name,
+    objectUrl,
+  });
+  publicModelSelect.value = "";
+}
+
+async function loadPublicModels() {
+  try {
+    const response = await fetch("/models/models.json");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const manifest = await response.json();
+    if (!Array.isArray(manifest.models)) throw new Error("models must be an array");
+
+    publicModels = manifest.models.filter(
+      (model) =>
+        typeof model.name === "string" &&
+        typeof model.src === "string" &&
+        model.src.startsWith("/models/") &&
+        model.src.toLowerCase().endsWith(".glb"),
+    );
+    publicModelSelect.replaceChildren(new Option("モデルを選択…", ""));
+    for (const [index, model] of publicModels.entries()) {
+      publicModelSelect.add(new Option(model.name, String(index)));
+    }
+
+    if (publicModels.length === 0) {
+      const defaultModelResponse = await fetch("/models/model.glb", { method: "HEAD" });
+      if (
+        defaultModelResponse.ok &&
+        !defaultModelResponse.headers.get("content-type")?.includes("text/html")
+      ) {
+        publicModels = [{ name: "model.glb", src: "/models/model.glb" }];
+        publicModelSelect.add(new Option("model.glb", "0"));
+        if (!modelSelectionChanged) {
+          publicModelSelect.value = "0";
+          selectPublicModel(0);
+        }
+        return;
+      }
+      modelMessage.textContent = "public/models/models.jsonにモデルを登録すると、ここから読み込めます。";
+      return;
+    }
+    if (!modelSelectionChanged) {
+      publicModelSelect.value = "0";
+      selectPublicModel(0);
+    }
+  } catch (error) {
+    console.error("Could not load public model manifest.", error);
+    publicModelSelect.replaceChildren(new Option("モデル一覧を読み込めません", ""));
+    publicModelSelect.disabled = true;
+    modelMessage.textContent = "public/models/models.jsonを読み込めませんでした。ファイルを確認してください。";
+    modelMessage.classList.add("is-error");
+  }
+}
+
+function selectPublicModel(index) {
+  const model = publicModels[index];
+  if (!model) return;
+  modelSelectionChanged = true;
+  const id = model.src;
+  loadModel(model.src, {
+    id,
+    name: model.name,
+    transform: {
+      x: model.position?.[0] ?? 0,
+      y: model.position?.[1] ?? 0,
+      z: model.position?.[2] ?? 0,
+      rotationX: model.rotation?.[0] ?? 0,
+      rotationY: model.rotation?.[1] ?? 0,
+      rotationZ: model.rotation?.[2] ?? 0,
+    },
+  });
 }
 
 function landmarkPose(landmarks) {
@@ -301,6 +465,7 @@ function renderFrame() {
       if (loadedModel) {
         const normalizedWidth = Math.max(loadedModelWidth, 0.01);
         modelAnchor.scale.setScalar(smoothPose.width / normalizedWidth);
+        applyModelTransform();
       }
       modelAnchor.visible = Boolean(loadedModel);
       setStatus("tracking", "顔を追跡中");
@@ -337,7 +502,25 @@ cameraFacing.addEventListener("change", () => {
   }
 });
 
-modelFile.addEventListener("change", (event) => loadModel(event.currentTarget.files?.[0]));
+modelFile.addEventListener("change", (event) => loadUploadedModel(event.currentTarget.files?.[0]));
+
+publicModelSelect.addEventListener("change", () => {
+  if (publicModelSelect.value === "") return;
+  selectPublicModel(Number(publicModelSelect.value));
+});
+
+for (const input of transformInputs) {
+  input.addEventListener("input", () => {
+    const { min, max, value } = input;
+    const key = input.dataset.transform;
+    const parsed = Number(value);
+    if (!Number.isFinite(parsed)) return;
+    modelTransformValues[key] = clamp(parsed, Number(min), Number(max));
+    input.value = String(modelTransformValues[key]);
+    applyModelTransform();
+    saveModelTransform();
+  });
+}
 
 modelDrop.addEventListener("dragover", (event) => {
   event.preventDefault();
@@ -353,10 +536,11 @@ modelDrop.addEventListener("drop", (event) => {
     modelMessage.classList.add("is-error");
     return;
   }
-  loadModel(file);
+  loadUploadedModel(file);
 });
 
 const resizeObserver = new ResizeObserver(resizeRenderer);
 resizeObserver.observe(stage);
 resizeRenderer();
 renderer.render(scene, camera);
+void loadPublicModels();

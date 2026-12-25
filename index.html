@@ -110,9 +110,15 @@
                 <span class="control-number">02</span>
                 <div>
                   <strong>3Dモデル</strong>
-                  <span>GLB形式のモデルを読み込み</span>
+                  <span>public/models内のGLBまたはファイルを選択</span>
                 </div>
               </div>
+              <label class="model-select-label" for="public-model-select">
+                <span>公開モデル</span>
+                <select id="public-model-select">
+                  <option value="">モデル一覧を読み込み中…</option>
+                </select>
+              </label>
               <label id="model-drop" class="upload-area" for="model-file">
                 <input id="model-file" type="file" accept=".glb,model/gltf-binary" />
                 <span class="upload-icon" aria-hidden="true">
@@ -125,8 +131,20 @@
                 <span>またはここにドラッグ＆ドロップ</span>
               </label>
               <p id="model-message" class="helper-message" role="status">
-                モデルは顔の位置・向きに合わせて表示されます。
+                public/models/models.jsonに登録したモデルを読み込みます。
               </p>
+              <fieldset id="model-transform" class="model-transform" disabled>
+                <legend>モデルの位置・向き調整</legend>
+                <div class="transform-grid">
+                  <label><span>位置 X</span><input data-transform="x" type="number" min="-1.5" max="1.5" step="0.05" value="0" /><small>モデル幅</small></label>
+                  <label><span>位置 Y</span><input data-transform="y" type="number" min="-1.5" max="1.5" step="0.05" value="0" /><small>モデル幅</small></label>
+                  <label><span>位置 Z</span><input data-transform="z" type="number" min="-1.5" max="1.5" step="0.05" value="0" /><small>モデル幅</small></label>
+                  <label><span>回転 X</span><input data-transform="rotationX" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
+                  <label><span>回転 Y</span><input data-transform="rotationY" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
+                  <label><span>回転 Z</span><input data-transform="rotationZ" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
+                </div>
+                <p>位置は正規化したモデルの幅を基準に指定します。調整値はこのブラウザに保存されます。</p>
+              </fieldset>
             </div>
 
             <div class="privacy-note">
