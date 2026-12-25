@@ -444,10 +444,13 @@ function loadModel(url, { id, name, objectUrl } = {}) {
 
         return;
       }
+// モデル全体の中心を親グループ基準で補正
+const centerInRoot = modelRoot.worldToLocal(center.clone());
+newModel.position.sub(centerInRoot);
 
-      const modelRoot = new THREE.Group();
-      modelRoot.add(newModel);
-
+// 元のGLBのTransformを維持したままサイズを正規化
+modelRoot.scale.setScalar(1 / maxDimension);
+modelRoot.updateMatrixWorld(true);
       if (loadedModel) {
         modelAnchor.remove(loadedModel);
         disposeObject(loadedModel);
