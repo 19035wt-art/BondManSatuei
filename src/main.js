@@ -386,7 +386,7 @@ function renderFrame() {
   if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     const result = faceLandmarker.detectForVideo(video, performance.now());
-    targetPose = landmarkPose(result.faceLandmarks?.[0]);
+    const targetPose = landmarkPose(result.faceLandmarks?.[0]);
 
     if (targetPose) {
       if (!smoothPose) smoothPose = { ...targetPose };
