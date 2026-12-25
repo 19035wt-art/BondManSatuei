@@ -89,6 +89,9 @@ async function createFaceLandmarker() {
       baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" },
       runningMode: "VIDEO",
       numFaces: 1,
+      minFaceDetectionConfidence: 0.35,
+      minFacePresenceConfidence: 0.35,
+      minTrackingConfidence: 0.35,
       outputFaceBlendshapes: false,
       outputFacialTransformationMatrixes: false,
     });
@@ -99,6 +102,9 @@ async function createFaceLandmarker() {
       baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" },
       runningMode: "VIDEO",
       numFaces: 1,
+      minFaceDetectionConfidence: 0.35,
+      minFacePresenceConfidence: 0.35,
+      minTrackingConfidence: 0.35,
     });
   }
 }
@@ -403,7 +409,7 @@ function renderFrame() {
       modelAnchor.visible = false;
       smoothPose = undefined;
       setStatus("searching", "顔を認識中");
-      faceHint.textContent = "顔をフレーム内に合わせてください";
+      faceHint.textContent = "明るい場所で、顔全体をカメラに向けてください";
     }
   }
 
