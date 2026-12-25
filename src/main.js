@@ -8,7 +8,9 @@ const stage = document.querySelector("#preview-stage");
 const threeLayer = document.querySelector("#three-layer");
 const emptyState = document.querySelector("#empty-state");
 const cameraButton = document.querySelector("#camera-button");
+const cameraFacing = document.querySelector("#camera-facing");
 const cameraMessage = document.querySelector("#camera-message");
+const cameraViewNote = document.querySelector("#camera-view-note");
 const modelFile = document.querySelector("#model-file");
 const modelMessage = document.querySelector("#model-message");
 const modelIndicator = document.querySelector("#model-indicator");
@@ -95,8 +97,10 @@ async function createFaceLandmarker() {
 async function startCamera() {
   setAppError("");
   cameraButton.disabled = true;
+  cameraFacing.disabled = true;
   setCameraMessage("カメラと顔認識を準備しています…");
   setStatus("loading", "準備中");
+  stage.dataset.facing = cameraFacing.value;
 
   try {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -105,7 +109,11 @@ async function startCamera() {
 
     cameraStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+      video: {
+        facingMode: { exact: cameraFacing.value },
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      },
     });
     video.srcObject = cameraStream;
     await video.play();
@@ -118,17 +126,29 @@ async function startCamera() {
     cameraButton.dataset.active = "true";
     cameraButton.disabled = false;
     setCameraMessage("顔をフレーム内に合わせてください。");
+    updateCameraViewNote();
     setStatus("searching", "顔を認識中");
     resizeRenderer();
     animationFrameId = requestAnimationFrame(renderFrame);
   } catch (error) {
     stopCamera();
-    const message = error instanceof Error ? error.message : "カメラを起動できませんでした。";
+    const message =
+      error?.name === "OverconstrainedError" && error?.constraint === "facingMode"
+        ? `${cameraFacing.value === "user" ? "前面" : "背面"}カメラはこの端末で利用できません。`
+        : error instanceof Error
+          ? error.message
+          : "カメラを起動できませんでした。";
     setCameraMessage(message, true);
     setAppError(`カメラまたは顔認識を開始できませんでした: ${message}`);
   } finally {
     cameraButton.disabled = false;
+    cameraFacing.disabled = false;
   }
+}
+
+function updateCameraViewNote() {
+  cameraViewNote.textContent =
+    cameraFacing.value === "user" ? "前面カメラは左右反転表示です" : "背面カメラは通常表示です";
 }
 
 function stopCamera() {
@@ -300,6 +320,21 @@ function renderFrame() {
 cameraButton.addEventListener("click", () => {
   if (isRunning) stopCamera();
   else void startCamera();
+});
+
+cameraFacing.addEventListener("change", () => {
+  stage.dataset.facing = cameraFacing.value;
+  updateCameraViewNote();
+  if (isRunning) {
+    stopCamera();
+    void startCamera();
+  } else {
+    setCameraMessage(
+      cameraFacing.value === "user"
+        ? "前面カメラを選択しました。カメラを起動してください。"
+        : "背面カメラを選択しました。カメラを起動してください。",
+    );
+  }
 });
 
 modelFile.addEventListener("change", (event) => loadModel(event.currentTarget.files?.[0]));

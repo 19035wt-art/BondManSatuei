@@ -11,6 +11,8 @@ npm run dev
 
 Allow camera access when prompted. Camera access requires `localhost` or HTTPS. The Face Landmarker model and WASM runtime are downloaded from their public CDNs when tracking starts. Camera video and face landmarks are processed in the browser and are not uploaded.
 
+Select the front or rear camera from the camera direction menu. The rear camera option is available only on devices that have one.
+
 ## Build
 
 ```sh

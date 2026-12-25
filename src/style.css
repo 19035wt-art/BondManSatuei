@@ -224,6 +224,10 @@ h1 span {
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+#preview-stage[data-facing="user"] #camera-video,
+#preview-stage[data-facing="user"] .three-layer {
   transform: scaleX(-1);
 }
 
@@ -463,6 +467,35 @@ h1 span {
 
 .camera-control .button {
   width: calc(100% - 20px);
+}
+
+.camera-direction {
+  margin: 11px 0 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #a7afa6;
+  font-size: 10px;
+}
+
+.camera-direction select {
+  min-width: 130px;
+  padding: 7px 9px;
+  border: 1px solid #3b433b;
+  border-radius: 5px;
+  color: #e7ece4;
+  background: #202520;
+  font-size: 10px;
+}
+
+.camera-direction select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.camera-direction select:disabled {
+  opacity: 0.6;
 }
 
 .helper-message {

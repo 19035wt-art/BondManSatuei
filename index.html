@@ -41,7 +41,7 @@
               </span>
             </div>
 
-            <div id="preview-stage" class="preview-stage">
+            <div id="preview-stage" class="preview-stage" data-facing="user">
               <video id="camera-video" autoplay muted playsinline aria-label="カメラ映像"></video>
               <div id="three-layer" class="three-layer" aria-hidden="true"></div>
               <div id="empty-state" class="empty-state">
@@ -65,7 +65,7 @@
             </div>
 
             <div class="preview-footer">
-              <span><span class="footer-indicator"></span> プレビューは左右反転表示です</span>
+              <span><span class="footer-indicator"></span><span id="camera-view-note">前面カメラは左右反転表示です</span></span>
               <span id="model-indicator">モデル未読み込み</span>
             </div>
           </section>
@@ -91,6 +91,13 @@
                 </svg>
                 <span>カメラを起動</span>
               </button>
+              <label class="camera-direction" for="camera-facing">
+                <span>カメラの向き</span>
+                <select id="camera-facing">
+                  <option value="user">前面カメラ</option>
+                  <option value="environment">背面カメラ</option>
+                </select>
+              </label>
               <p id="camera-message" class="helper-message" role="status">
                 カメラへのアクセスを許可してください。
               </p>
