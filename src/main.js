@@ -1,3 +1,4 @@
+
 import { FilesetResolver, FaceLandmarker } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -38,6 +39,7 @@ threeLayer.appendChild(renderer.domElement);
 renderer.domElement.setAttribute("aria-hidden", "true");
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8f81, 2.2));
+
 const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
 keyLight.position.set(-2, 4, 6);
 scene.add(keyLight);
@@ -110,14 +112,9 @@ async function createFaceLandmarker() {
       outputFacialTransformationMatrixes: false,
     });
   } catch (gpuError) {
-    console.warn(
-      "GPU face tracking is unavailable; retrying with CPU.",
-      gpuError,
-    );
+    console.warn("GPU face tracking is unavailable; retrying with CPU.", gpuError);
 
-    setCameraMessage(
-      "GPUが利用できないため、CPUで顔認識を準備しています。",
-    );
+    setCameraMessage("GPUが利用できないため、CPUで顔認識を準備しています。");
 
     return FaceLandmarker.createFromOptions(vision, {
       baseOptions: {
@@ -199,10 +196,7 @@ async function startCamera() {
           : "カメラを起動できませんでした。";
 
     setCameraMessage(message, true);
-
-    setAppError(
-      `カメラまたは顔認識を開始できませんでした: ${message}`,
-    );
+    setAppError(`カメラまたは顔認識を開始できませんでした: ${message}`);
   } finally {
     cameraButton.disabled = false;
     cameraFacing.disabled = false;
@@ -289,7 +283,6 @@ function saveModelTransform() {
   if (!activeModelId) return;
 
   const saved = readSavedTransforms();
-
   saved[activeModelId] = modelTransformValues;
 
   try {
@@ -298,10 +291,7 @@ function saveModelTransform() {
       JSON.stringify(saved),
     );
   } catch (error) {
-    console.warn(
-      "Model adjustments could not be saved in this browser.",
-      error,
-    );
+    console.warn("Model adjustments could not be saved in this browser.", error);
   }
 }
 
@@ -386,12 +376,33 @@ function loadModel(url, { id, name, objectUrl } = {}) {
 
   loader.load(
     url,
+
     (gltf) => {
       const newModel = gltf.scene;
 
-      // GLBの実際のワールド座標を含めて寸法を取得
-      const bounds = new THREE.Box3().setFromObject(newModel);
+      // メッシュの表示状態とカリングを明示的に設定
+      newModel.traverse((child) => {
+        if (!child.isMesh) return;
 
+        child.visible = true;
+        child.frustumCulled = false;
+
+        const materials = Array.isArray(child.material)
+          ? child.material
+          : [child.material];
+
+        for (const material of materials) {
+          if (!material) continue;
+
+          material.visible = true;
+          material.side = THREE.DoubleSide;
+          material.needsUpdate = true;
+        }
+      });
+
+      newModel.updateMatrixWorld(true);
+
+      const bounds = new THREE.Box3().setFromObject(newModel);
       const size = bounds.getSize(new THREE.Vector3());
       const center = bounds.getCenter(new THREE.Vector3());
 
@@ -400,27 +411,6 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         size.y,
         size.z,
       );
-
-      console.log(`[${name}] GLB読み込み結果`, {
-        size: {
-          x: size.x,
-          y: size.y,
-          z: size.z,
-        },
-        center: {
-          x: center.x,
-          y: center.y,
-          z: center.z,
-        },
-        maxDimension,
-        meshCount: (() => {
-          let count = 0;
-          newModel.traverse((child) => {
-            if (child.isMesh) count++;
-          });
-          return count;
-        })(),
-      });
 
       if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
         disposeObject(newModel);
@@ -443,10 +433,8 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         return;
       }
 
-      // モデルを中心に配置
+      // モデルを中心に配置して正規化
       newModel.position.sub(center);
-
-      // 最大寸法を1に正規化
       newModel.scale.setScalar(1 / maxDimension);
 
       if (requestId !== modelLoadRequest) {
@@ -458,7 +446,6 @@ function loadModel(url, { id, name, objectUrl } = {}) {
       }
 
       const modelRoot = new THREE.Group();
-
       modelRoot.add(newModel);
 
       if (loadedModel) {
@@ -467,8 +454,6 @@ function loadModel(url, { id, name, objectUrl } = {}) {
       }
 
       loadedModel = modelRoot;
-
-      // Y軸方向の高さを基準に設定
       loadedModelHeight = size.y / maxDimension;
 
       modelAnchor.add(loadedModel);
@@ -479,6 +464,23 @@ function loadModel(url, { id, name, objectUrl } = {}) {
 
       activeModelId = id;
 
+      // Dopaminの過去の保存値をリセット
+      if (id === "bundled:Dopamin.glb") {
+        modelTransformValues = defaultTransform();
+
+        const saved = readSavedTransforms();
+        delete saved[id];
+
+        try {
+          localStorage.setItem(
+            TRANSFORM_STORAGE_KEY,
+            JSON.stringify(saved),
+          );
+        } catch (error) {
+          console.warn("Could not reset saved Dopamin adjustments.", error);
+        }
+      }
+
       setModelTransform();
 
       modelTransform.disabled = false;
@@ -488,7 +490,24 @@ function loadModel(url, { id, name, objectUrl } = {}) {
       modelMessage.textContent =
         "読み込みました。位置と向きを調整できます。";
 
+      // カメラの顔追跡フレームで表示する
       modelAnchor.visible = false;
+
+      console.log("GLB loaded:", {
+        name,
+        size: {
+          x: size.x,
+          y: size.y,
+          z: size.z,
+        },
+        meshCount: (() => {
+          let count = 0;
+          newModel.traverse((child) => {
+            if (child.isMesh) count++;
+          });
+          return count;
+        })(),
+      });
     },
 
     undefined,
@@ -499,10 +518,7 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         return;
       }
 
-      console.error(
-        "Could not load the selected GLB model.",
-        error,
-      );
+      console.error("Could not load the selected GLB model.", error);
 
       if (objectUrl) URL.revokeObjectURL(objectUrl);
 
@@ -676,7 +692,6 @@ function renderFrame() {
         : "顔を認識しました — GLBモデルを読み込んでください";
     } else {
       modelAnchor.visible = false;
-
       smoothPose = undefined;
 
       setStatus("searching", "顔を認識中");
@@ -764,7 +779,6 @@ modelDrop.addEventListener("drop", (event) => {
       "GLB形式のファイルを選択してください。";
 
     modelMessage.classList.add("is-error");
-
     return;
   }
 
@@ -776,7 +790,6 @@ const resizeObserver = new ResizeObserver(resizeRenderer);
 resizeObserver.observe(stage);
 
 resizeRenderer();
-
 renderer.render(scene, camera);
 
 loadModel(`${import.meta.env.BASE_URL}models/Dopamin.glb`, {
