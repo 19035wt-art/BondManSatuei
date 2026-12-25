@@ -1,4 +1,5 @@
 
+
 import { FilesetResolver, FaceLandmarker } from "@mediapipe/tasks-vision";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -417,9 +418,10 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         }
       });
 
-      // モデルのサイズと中心を取得
+      // GLBの元のTransformを維持したままワールド行列を更新
       newModel.updateMatrixWorld(true);
 
+      // モデル全体の境界ボックスを取得
       const bounds = new THREE.Box3().setFromObject(newModel);
       const size = bounds.getSize(new THREE.Vector3());
       const center = bounds.getCenter(new THREE.Vector3());
@@ -452,9 +454,14 @@ function loadModel(url, { id, name, objectUrl } = {}) {
         return;
       }
 
-      // モデルを中心に配置して正規化
-      newModel.position.sub(center);
-      newModel.scale.setScalar(1 / maxDimension);
+      // 外側のグループでモデル全体を中央配置・正規化する
+      // GLB内部の位置・回転・スケールは変更しない
+      const modelRoot = new THREE.Group();
+      modelRoot.add(newModel);
+
+      modelRoot.position.copy(center).negate();
+      modelRoot.scale.setScalar(1 / maxDimension);
+      modelRoot.updateMatrixWorld(true);
 
       // 古い読み込み要求なら破棄
       if (requestId !== modelLoadRequest) {
@@ -464,10 +471,6 @@ function loadModel(url, { id, name, objectUrl } = {}) {
 
         return;
       }
-
-      // モデル全体を管理する親グループを作成
-      const modelRoot = new THREE.Group();
-      modelRoot.add(newModel);
 
       // 以前のモデルを削除
       if (loadedModel) {
@@ -523,6 +526,11 @@ function loadModel(url, { id, name, objectUrl } = {}) {
           x: size.x,
           y: size.y,
           z: size.z,
+        },
+        center: {
+          x: center.x,
+          y: center.y,
+          z: center.z,
         },
         meshCount: (() => {
           let count = 0;
