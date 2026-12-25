@@ -12,7 +12,6 @@ const cameraFacing = document.querySelector("#camera-facing");
 const cameraMessage = document.querySelector("#camera-message");
 const cameraViewNote = document.querySelector("#camera-view-note");
 const modelFile = document.querySelector("#model-file");
-const publicModelSelect = document.querySelector("#public-model-select");
 const modelMessage = document.querySelector("#model-message");
 const modelIndicator = document.querySelector("#model-indicator");
 const modelTransform = document.querySelector("#model-transform");
@@ -57,17 +56,15 @@ let isRunning = false;
 let lastVideoTime = -1;
 let currentObjectUrl;
 let smoothPose;
-let publicModels = [];
 let activeModelId;
 let modelLoadRequest = 0;
-let modelSelectionChanged = false;
 let modelTransformValues = defaultTransform();
 const TRANSFORM_STORAGE_KEY = "face-studio-model-transforms";
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
 function defaultTransform() {
-  return { x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0 };
+  return { x: 0, y: 0, z: 0, rotationX: 0, rotationY: 0, rotationZ: 0, size: 1 };
 }
 
 function setStatus(state, label) {
@@ -226,9 +223,10 @@ function setModelTransform(transform = defaultTransform()) {
   const merged = { ...defaultTransform(), ...transform, ...saved };
   modelTransformValues = Object.fromEntries(
     Object.keys(defaultTransform()).map((key) => {
-      const limit = key.startsWith("rotation") ? 180 : 1.5;
+      const min = key.startsWith("rotation") ? -180 : key === "size" ? 0.1 : -1.5;
+      const max = key.startsWith("rotation") ? 180 : key === "size" ? 3 : 1.5;
       const value = Number(merged[key]);
-      return [key, Number.isFinite(value) ? clamp(value, -limit, limit) : 0];
+      return [key, Number.isFinite(value) ? clamp(value, min, max) : key === "size" ? 1 : 0];
     }),
   );
   for (const input of transformInputs) {
@@ -240,6 +238,7 @@ function setModelTransform(transform = defaultTransform()) {
 function applyModelTransform() {
   if (!loadedModel) return;
   loadedModel.position.set(modelTransformValues.x, modelTransformValues.y, modelTransformValues.z);
+  loadedModel.scale.setScalar(modelTransformValues.size);
   loadedModel.rotation.set(
     THREE.MathUtils.degToRad(modelTransformValues.rotationX),
     THREE.MathUtils.degToRad(modelTransformValues.rotationY),
@@ -247,7 +246,7 @@ function applyModelTransform() {
   );
 }
 
-function loadModel(url, { id, name, transform = defaultTransform(), objectUrl } = {}) {
+function loadModel(url, { id, name, objectUrl } = {}) {
   if (!url) return;
   const requestId = ++modelLoadRequest;
   setAppError("");
@@ -296,7 +295,7 @@ function loadModel(url, { id, name, transform = defaultTransform(), objectUrl } 
       modelAnchor.add(loadedModel);
       if (previousObjectUrl) URL.revokeObjectURL(previousObjectUrl);
       activeModelId = id;
-      setModelTransform(transform);
+      setModelTransform();
       modelTransform.disabled = false;
       modelIndicator.textContent = name;
       modelMessage.textContent = "読み込みました。位置と向きを調整できます。";
@@ -320,81 +319,11 @@ function loadModel(url, { id, name, transform = defaultTransform(), objectUrl } 
 
 function loadUploadedModel(file) {
   if (!file) return;
-  modelSelectionChanged = true;
   const objectUrl = URL.createObjectURL(file);
   loadModel(objectUrl, {
-    id: `upload:${file.name}:${file.size}`,
+    id: `upload:${file.name}:${file.size}:${file.lastModified}`,
     name: file.name,
     objectUrl,
-  });
-  publicModelSelect.value = "";
-}
-
-async function loadPublicModels() {
-  try {
-    const response = await fetch("/models/models.json");
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const manifest = await response.json();
-    if (!Array.isArray(manifest.models)) throw new Error("models must be an array");
-
-    publicModels = manifest.models.filter(
-      (model) =>
-        typeof model.name === "string" &&
-        typeof model.src === "string" &&
-        model.src.startsWith("/models/") &&
-        model.src.toLowerCase().endsWith(".glb"),
-    );
-    publicModelSelect.replaceChildren(new Option("モデルを選択…", ""));
-    for (const [index, model] of publicModels.entries()) {
-      publicModelSelect.add(new Option(model.name, String(index)));
-    }
-
-    if (publicModels.length === 0) {
-      const defaultModelResponse = await fetch("/models/model.glb", { method: "HEAD" });
-      if (
-        defaultModelResponse.ok &&
-        !defaultModelResponse.headers.get("content-type")?.includes("text/html")
-      ) {
-        publicModels = [{ name: "model.glb", src: "/models/model.glb" }];
-        publicModelSelect.add(new Option("model.glb", "0"));
-        if (!modelSelectionChanged) {
-          publicModelSelect.value = "0";
-          selectPublicModel(0);
-        }
-        return;
-      }
-      modelMessage.textContent = "public/models/models.jsonにモデルを登録すると、ここから読み込めます。";
-      return;
-    }
-    if (!modelSelectionChanged) {
-      publicModelSelect.value = "0";
-      selectPublicModel(0);
-    }
-  } catch (error) {
-    console.error("Could not load public model manifest.", error);
-    publicModelSelect.replaceChildren(new Option("モデル一覧を読み込めません", ""));
-    publicModelSelect.disabled = true;
-    modelMessage.textContent = "public/models/models.jsonを読み込めませんでした。ファイルを確認してください。";
-    modelMessage.classList.add("is-error");
-  }
-}
-
-function selectPublicModel(index) {
-  const model = publicModels[index];
-  if (!model) return;
-  modelSelectionChanged = true;
-  const id = model.src;
-  loadModel(model.src, {
-    id,
-    name: model.name,
-    transform: {
-      x: model.position?.[0] ?? 0,
-      y: model.position?.[1] ?? 0,
-      z: model.position?.[2] ?? 0,
-      rotationX: model.rotation?.[0] ?? 0,
-      rotationY: model.rotation?.[1] ?? 0,
-      rotationZ: model.rotation?.[2] ?? 0,
-    },
   });
 }
 
@@ -504,17 +433,12 @@ cameraFacing.addEventListener("change", () => {
 
 modelFile.addEventListener("change", (event) => loadUploadedModel(event.currentTarget.files?.[0]));
 
-publicModelSelect.addEventListener("change", () => {
-  if (publicModelSelect.value === "") return;
-  selectPublicModel(Number(publicModelSelect.value));
-});
-
 for (const input of transformInputs) {
   input.addEventListener("input", () => {
     const { min, max, value } = input;
     const key = input.dataset.transform;
     const parsed = Number(value);
-    if (!Number.isFinite(parsed)) return;
+    if (!Number.isFinite(parsed) || value === "") return;
     modelTransformValues[key] = clamp(parsed, Number(min), Number(max));
     input.value = String(modelTransformValues[key]);
     applyModelTransform();
@@ -543,4 +467,3 @@ const resizeObserver = new ResizeObserver(resizeRenderer);
 resizeObserver.observe(stage);
 resizeRenderer();
 renderer.render(scene, camera);
-void loadPublicModels();

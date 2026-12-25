@@ -110,15 +110,9 @@
                 <span class="control-number">02</span>
                 <div>
                   <strong>3Dモデル</strong>
-                  <span>public/models内のGLBまたはファイルを選択</span>
+                  <span>GLB形式のモデルを読み込み</span>
                 </div>
               </div>
-              <label class="model-select-label" for="public-model-select">
-                <span>公開モデル</span>
-                <select id="public-model-select">
-                  <option value="">モデル一覧を読み込み中…</option>
-                </select>
-              </label>
               <label id="model-drop" class="upload-area" for="model-file">
                 <input id="model-file" type="file" accept=".glb,model/gltf-binary" />
                 <span class="upload-icon" aria-hidden="true">
@@ -131,7 +125,7 @@
                 <span>またはここにドラッグ＆ドロップ</span>
               </label>
               <p id="model-message" class="helper-message" role="status">
-                public/models/models.jsonに登録したモデルを読み込みます。
+                GLBファイルを選択すると顔に合わせて表示します。
               </p>
               <fieldset id="model-transform" class="model-transform" disabled>
                 <legend>モデルの位置・向き調整</legend>
@@ -142,8 +136,9 @@
                   <label><span>回転 X</span><input data-transform="rotationX" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
                   <label><span>回転 Y</span><input data-transform="rotationY" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
                   <label><span>回転 Z</span><input data-transform="rotationZ" type="number" min="-180" max="180" step="1" value="0" /><small>度</small></label>
+                  <label><span>サイズ</span><input data-transform="size" type="number" min="0.1" max="3" step="0.05" value="1" /><small>×</small></label>
                 </div>
-                <p>位置は正規化したモデルの幅を基準に指定します。調整値はこのブラウザに保存されます。</p>
+                <p>位置は正規化したモデル幅を基準に指定します。調整値はこのブラウザに保存されます。</p>
               </fieldset>
             </div>
 
