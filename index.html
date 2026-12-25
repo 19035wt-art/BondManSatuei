@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="MediaPipe Face LandmarkerとThree.jsを使った、顔追従3Dモデルのプレビュー"
+    />
+    <meta name="theme-color" content="#101211" />
+    <title>Face Studio — 3D Try-on</title>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Face Studio ホーム">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <span>FACE<span class="brand-light">STUDIO</span></span>
+        </a>
+        <span class="topbar-note"><span class="live-dot"></span> BROWSER-BASED PREVIEW</span>
+      </header>
+
+      <section class="workspace" aria-labelledby="page-title">
+        <div class="intro">
+          <p class="eyebrow">REAL-TIME FACE TRACKING <span> / </span> THREE.JS</p>
+          <h1 id="page-title">3Dモデルを、<span>顔に合わせて。</span></h1>
+          <p class="intro-copy">
+            カメラを起動して顔を認識。お手持ちのGLBモデルを重ねて、位置や向きをプレビューできます。
+          </p>
+        </div>
+
+        <div class="studio-layout">
+          <section class="preview-card" aria-label="カメラプレビュー">
+            <div class="preview-heading">
+              <div>
+                <span class="section-kicker">LIVE PREVIEW</span>
+                <span class="preview-title">カメラビュー</span>
+              </div>
+              <span id="tracking-status" class="status-pill" data-state="idle">
+                <span class="status-dot"></span><span id="status-label">待機中</span>
+              </span>
+            </div>
+
+            <div id="preview-stage" class="preview-stage">
+              <video id="camera-video" autoplay muted playsinline aria-label="カメラ映像"></video>
+              <div id="three-layer" class="three-layer" aria-hidden="true"></div>
+              <div id="empty-state" class="empty-state">
+                <div class="camera-icon" aria-hidden="true">
+                  <svg viewBox="0 0 48 48" fill="none">
+                    <rect x="5" y="12" width="27" height="24" rx="4"></rect>
+                    <path d="m32 20 11-6v20l-11-6"></path>
+                    <path d="M15 12 18 8h7l3 4"></path>
+                  </svg>
+                </div>
+                <strong>カメラを起動してください</strong>
+                <span>映像はこのブラウザ内で処理されます</span>
+              </div>
+              <div class="preview-overlay">
+                <span class="frame-corner frame-tl"></span>
+                <span class="frame-corner frame-tr"></span>
+                <span class="frame-corner frame-bl"></span>
+                <span class="frame-corner frame-br"></span>
+                <span id="face-hint" class="face-hint">顔をフレーム内に合わせてください</span>
+              </div>
+            </div>
+
+            <div class="preview-footer">
+              <span><span class="footer-indicator"></span> プレビューは左右反転表示です</span>
+              <span id="model-indicator">モデル未読み込み</span>
+            </div>
+          </section>
+
+          <aside class="control-panel" aria-label="プレビュー設定">
+            <div class="panel-heading">
+              <span class="section-kicker">SETUP</span>
+              <h2>プレビュー設定</h2>
+            </div>
+
+            <div class="control-group camera-control">
+              <div class="control-label">
+                <span class="control-number">01</span>
+                <div>
+                  <strong>カメラ</strong>
+                  <span>顔の位置と向きをトラッキング</span>
+                </div>
+              </div>
+              <button id="camera-button" class="button button-primary" type="button">
+                <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path d="M3 6.5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7Z"></path>
+                  <path d="m13 8 4-2v8l-4-2"></path>
+                </svg>
+                <span>カメラを起動</span>
+              </button>
+              <p id="camera-message" class="helper-message" role="status">
+                カメラへのアクセスを許可してください。
+              </p>
+            </div>
+
+            <div class="panel-divider"></div>
+
+            <div class="control-group model-control">
+              <div class="control-label">
+                <span class="control-number">02</span>
+                <div>
+                  <strong>3Dモデル</strong>
+                  <span>GLB形式のモデルを読み込み</span>
+                </div>
+              </div>
+              <label id="model-drop" class="upload-area" for="model-file">
+                <input id="model-file" type="file" accept=".glb,model/gltf-binary" />
+                <span class="upload-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"></path>
+                    <path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"></path>
+                  </svg>
+                </span>
+                <strong>GLBファイルを選択</strong>
+                <span>またはここにドラッグ＆ドロップ</span>
+              </label>
+              <p id="model-message" class="helper-message" role="status">
+                モデルは顔の位置・向きに合わせて表示されます。
+              </p>
+            </div>
+
+            <div class="privacy-note">
+              <span class="privacy-icon" aria-hidden="true">●</span>
+              <p><strong>プライバシーについて</strong><br />カメラ映像と顔データは端末内で処理され、送信されません。</p>
+            </div>
+          </aside>
+        </div>
+        <p id="app-error" class="app-error" role="alert" hidden></p>
+      </section>
+
+      <footer class="page-footer">
+        <span>FACE STUDIO <span class="footer-separator">/</span> EXPERIMENTAL PREVIEW</span>
+        <span>MediaPipe Face Landmarker <span class="footer-separator">+</span> Three.js</span>
+      </footer>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

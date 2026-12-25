@@ -1,0 +1,327 @@
+import { FilesetResolver, FaceLandmarker } from "@mediapipe/tasks-vision";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import "./style.css";
+
+const video = document.querySelector("#camera-video");
+const stage = document.querySelector("#preview-stage");
+const threeLayer = document.querySelector("#three-layer");
+const emptyState = document.querySelector("#empty-state");
+const cameraButton = document.querySelector("#camera-button");
+const cameraMessage = document.querySelector("#camera-message");
+const modelFile = document.querySelector("#model-file");
+const modelMessage = document.querySelector("#model-message");
+const modelIndicator = document.querySelector("#model-indicator");
+const trackingStatus = document.querySelector("#tracking-status");
+const statusLabel = document.querySelector("#status-label");
+const faceHint = document.querySelector("#face-hint");
+const appError = document.querySelector("#app-error");
+const modelDrop = document.querySelector("#model-drop");
+
+const MODEL_URL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 0.01, 100);
+camera.position.z = 5;
+
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+threeLayer.appendChild(renderer.domElement);
+renderer.domElement.setAttribute("aria-hidden", "true");
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x7d8f81, 2.2));
+const keyLight = new THREE.DirectionalLight(0xffffff, 2.5);
+keyLight.position.set(-2, 4, 6);
+scene.add(keyLight);
+
+const modelAnchor = new THREE.Group();
+scene.add(modelAnchor);
+modelAnchor.visible = false;
+
+const loader = new GLTFLoader();
+let faceLandmarker;
+let cameraStream;
+let loadedModel;
+let loadedModelWidth;
+let animationFrameId;
+let isRunning = false;
+let lastVideoTime = -1;
+let currentObjectUrl;
+let targetPose;
+let smoothPose;
+
+const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+function setStatus(state, label) {
+  trackingStatus.dataset.state = state;
+  statusLabel.textContent = label;
+}
+
+function setAppError(message) {
+  appError.textContent = message;
+  appError.hidden = !message;
+}
+
+function setCameraMessage(message, isError = false) {
+  cameraMessage.textContent = message;
+  cameraMessage.classList.toggle("is-error", isError);
+}
+
+async function createFaceLandmarker() {
+  const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+  try {
+    return await FaceLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numFaces: 1,
+      outputFaceBlendshapes: false,
+      outputFacialTransformationMatrixes: false,
+    });
+  } catch (gpuError) {
+    console.warn("GPU face tracking is unavailable; retrying with CPU.", gpuError);
+    setCameraMessage("GPUが利用できないため、CPUで顔認識を準備しています。");
+    return FaceLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" },
+      runningMode: "VIDEO",
+      numFaces: 1,
+    });
+  }
+}
+
+async function startCamera() {
+  setAppError("");
+  cameraButton.disabled = true;
+  setCameraMessage("カメラと顔認識を準備しています…");
+  setStatus("loading", "準備中");
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("このブラウザではカメラを利用できません。HTTPSまたはlocalhostで開いてください。");
+    }
+
+    cameraStream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+    });
+    video.srcObject = cameraStream;
+    await video.play();
+
+    faceLandmarker ??= await createFaceLandmarker();
+    isRunning = true;
+    lastVideoTime = -1;
+    emptyState.hidden = true;
+    cameraButton.querySelector("span").textContent = "カメラを停止";
+    cameraButton.dataset.active = "true";
+    cameraButton.disabled = false;
+    setCameraMessage("顔をフレーム内に合わせてください。");
+    setStatus("searching", "顔を認識中");
+    resizeRenderer();
+    animationFrameId = requestAnimationFrame(renderFrame);
+  } catch (error) {
+    stopCamera();
+    const message = error instanceof Error ? error.message : "カメラを起動できませんでした。";
+    setCameraMessage(message, true);
+    setAppError(`カメラまたは顔認識を開始できませんでした: ${message}`);
+  } finally {
+    cameraButton.disabled = false;
+  }
+}
+
+function stopCamera() {
+  isRunning = false;
+  cancelAnimationFrame(animationFrameId);
+  cameraStream?.getTracks().forEach((track) => track.stop());
+  cameraStream = undefined;
+  video.srcObject = null;
+  modelAnchor.visible = false;
+  emptyState.hidden = false;
+  cameraButton.querySelector("span").textContent = "カメラを起動";
+  cameraButton.dataset.active = "false";
+  setStatus("idle", "待機中");
+  faceHint.textContent = "顔をフレーム内に合わせてください";
+  setCameraMessage("カメラへのアクセスを許可してください。");
+}
+
+function resizeRenderer() {
+  const { width, height } = stage.getBoundingClientRect();
+  if (!width || !height) return;
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.updateProjectionMatrix();
+}
+
+function disposeObject(object) {
+  object.traverse((child) => {
+    if (!child.isMesh) return;
+    child.geometry?.dispose();
+    const materials = Array.isArray(child.material) ? child.material : [child.material];
+    materials.forEach((material) => {
+      for (const value of Object.values(material)) {
+        if (value?.isTexture) value.dispose();
+      }
+      material?.dispose();
+    });
+  });
+}
+
+function loadModel(file) {
+  if (!file) return;
+  setAppError("");
+  modelMessage.textContent = `${file.name} を読み込んでいます…`;
+  modelMessage.classList.remove("is-error");
+
+  if (currentObjectUrl) URL.revokeObjectURL(currentObjectUrl);
+  currentObjectUrl = URL.createObjectURL(file);
+  loader.load(
+    currentObjectUrl,
+    (gltf) => {
+      const newModel = gltf.scene;
+      const bounds = new THREE.Box3().setFromObject(newModel);
+      const size = bounds.getSize(new THREE.Vector3());
+      const center = bounds.getCenter(new THREE.Vector3());
+      const maxDimension = Math.max(size.x, size.y, size.z);
+
+      if (!Number.isFinite(maxDimension) || maxDimension <= 0) {
+        disposeObject(newModel);
+        modelMessage.textContent = "有効な3D形状が見つかりません。別のGLBファイルを選択してください。";
+        modelMessage.classList.add("is-error");
+        return;
+      }
+
+      newModel.position.sub(center);
+      newModel.scale.setScalar(1 / maxDimension);
+      if (loadedModel) {
+        modelAnchor.remove(loadedModel);
+        disposeObject(loadedModel);
+      }
+      loadedModel = newModel;
+      loadedModelWidth = size.x / maxDimension;
+      modelAnchor.add(loadedModel);
+      modelIndicator.textContent = file.name;
+      modelMessage.textContent = "読み込みました。顔を認識するとモデルが追従します。";
+      modelAnchor.visible = false;
+    },
+    undefined,
+    (error) => {
+      console.error("Could not load the selected GLB model.", error);
+      modelMessage.textContent = "GLBを読み込めませんでした。ファイル形式を確認してください。";
+      modelMessage.classList.add("is-error");
+    },
+  );
+}
+
+function landmarkPose(landmarks) {
+  if (!landmarks?.length) return null;
+
+  const videoAspect = video.videoWidth / video.videoHeight;
+  const viewAspect = camera.aspect;
+  const cropX = videoAspect > viewAspect ? videoAspect / viewAspect : 1;
+  const cropY = viewAspect > videoAspect ? viewAspect / videoAspect : 1;
+  const toView = (point) => ({
+    x: (point.x - 0.5) * cropX + 0.5,
+    y: (point.y - 0.5) * cropY + 0.5,
+  });
+
+  let minX = 1;
+  let maxX = 0;
+  let minY = 1;
+  let maxY = 0;
+  for (const point of landmarks) {
+    const viewPoint = toView(point);
+    minX = Math.min(minX, viewPoint.x);
+    maxX = Math.max(maxX, viewPoint.x);
+    minY = Math.min(minY, viewPoint.y);
+    maxY = Math.max(maxY, viewPoint.y);
+  }
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+  const leftEye = landmarks[33] && toView(landmarks[33]);
+  const rightEye = landmarks[263] && toView(landmarks[263]);
+  const nose = landmarks[1] && toView(landmarks[1]);
+  if (!leftEye || !rightEye || !nose) return null;
+
+  const eyeMidX = (leftEye.x + rightEye.x) / 2;
+  const eyeMidY = (leftEye.y + rightEye.y) / 2;
+  const eyeDistance = Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y);
+  const eyeAngle = Math.atan2(rightEye.y - leftEye.y, rightEye.x - leftEye.x);
+  const viewHeight = 2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const viewWidth = viewHeight * camera.aspect;
+
+  return {
+    x: (centerX - 0.5) * viewWidth,
+    y: (0.5 - centerY) * viewHeight,
+    width: eyeDistance * viewWidth * 2.4,
+    rotationX: clamp((nose.y - eyeMidY) * 3.2, -0.65, 0.65),
+    rotationY: clamp((nose.x - eyeMidX) * 4.2, -0.8, 0.8),
+    rotationZ: -eyeAngle,
+  };
+}
+
+function renderFrame() {
+  if (!isRunning) return;
+
+  if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const result = faceLandmarker.detectForVideo(video, performance.now());
+    targetPose = landmarkPose(result.faceLandmarks?.[0]);
+
+    if (targetPose) {
+      if (!smoothPose) smoothPose = { ...targetPose };
+      const smoothing = 0.32;
+      for (const key of Object.keys(targetPose)) {
+        smoothPose[key] += (targetPose[key] - smoothPose[key]) * smoothing;
+      }
+
+      modelAnchor.position.set(smoothPose.x, smoothPose.y, 0);
+      modelAnchor.rotation.set(smoothPose.rotationX, smoothPose.rotationY, smoothPose.rotationZ);
+      if (loadedModel) {
+        const normalizedWidth = Math.max(loadedModelWidth, 0.01);
+        modelAnchor.scale.setScalar(smoothPose.width / normalizedWidth);
+      }
+      modelAnchor.visible = Boolean(loadedModel);
+      setStatus("tracking", "顔を追跡中");
+      faceHint.textContent = loadedModel ? "モデルを顔に合わせて表示中" : "顔を認識しました — GLBモデルを読み込んでください";
+    } else {
+      modelAnchor.visible = false;
+      smoothPose = undefined;
+      setStatus("searching", "顔を認識中");
+      faceHint.textContent = "顔をフレーム内に合わせてください";
+    }
+  }
+
+  renderer.render(scene, camera);
+  animationFrameId = requestAnimationFrame(renderFrame);
+}
+
+cameraButton.addEventListener("click", () => {
+  if (isRunning) stopCamera();
+  else void startCamera();
+});
+
+modelFile.addEventListener("change", (event) => loadModel(event.currentTarget.files?.[0]));
+
+modelDrop.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  modelDrop.classList.add("is-dragging");
+});
+modelDrop.addEventListener("dragleave", () => modelDrop.classList.remove("is-dragging"));
+modelDrop.addEventListener("drop", (event) => {
+  event.preventDefault();
+  modelDrop.classList.remove("is-dragging");
+  const file = [...(event.dataTransfer?.files ?? [])].find((item) => item.name.toLowerCase().endsWith(".glb"));
+  if (!file) {
+    modelMessage.textContent = "GLB形式のファイルを選択してください。";
+    modelMessage.classList.add("is-error");
+    return;
+  }
+  loadModel(file);
+});
+
+const resizeObserver = new ResizeObserver(resizeRenderer);
+resizeObserver.observe(stage);
+resizeRenderer();
+renderer.render(scene, camera);
